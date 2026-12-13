@@ -34,7 +34,7 @@ def verify(inventory,baseline):
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument("--inventory",required=True);p.add_argument("--baseline",required=True);p.add_argument("--out");a=p.parse_args()
  try:
-  s=json.dumps(verify(load(a.inventory),load(a.baseline)),indent=2,sort_keys=True)+"\\n"
+  s=json.dumps(verify(load(a.inventory),load(a.baseline)),indent=2,sort_keys=True)+"\n"
   if a.out:Path(a.out).write_text(s,encoding="utf-8")
   else:print(s,end="")
   return 0
