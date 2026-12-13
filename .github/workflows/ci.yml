@@ -43,3 +43,7 @@ jobs:
       - name: Run tests
         working-directory: source
         run: python -m pytest -q
+      - name: Smoke-test read-only dpkg inventory
+        if: runner.os == 'Linux'
+        working-directory: source
+        run: patch-verify --system --manager dpkg --baseline tests/fixtures/empty-baseline.json
