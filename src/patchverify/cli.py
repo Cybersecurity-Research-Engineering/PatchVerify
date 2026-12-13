@@ -1,8 +1,13 @@
 from __future__ import annotations
-import argparse, json, sys
+import argparse, json, platform, shutil, subprocess, sys
 from pathlib import Path
 
 MAX_BYTES = 2_000_000
+MANAGERS = {
+    "dpkg": ("dpkg-query", ["-W", "-f=${binary:Package}\\t${Version}\\t${Architecture}\\n"], "deb"),
+    "rpm": ("rpm", ["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\n"], "rpm"),
+    "pacman": ("pacman", ["-Q"], "arch"),
+}
 
 def load(path):
     raw = Path(path).read_bytes()
@@ -23,6 +28,60 @@ def load(path):
     if not isinstance(value, dict):
         raise ValueError(f"{path}: expected object")
     return value
+
+def collect_system_inventory(manager="auto", timeout=30):
+    if platform.system() != "Linux":
+        raise ValueError("system inventory is supported only on Linux")
+    choices = list(MANAGERS) if manager == "auto" else [manager]
+    available = [(name, shutil.which(MANAGERS[name][0])) for name in choices]
+    available = [(name, executable) for name, executable in available if executable]
+    if not available:
+        raise ValueError(f"no requested package manager found: {manager}")
+    if manager == "auto" and len(available) > 1:
+        raise ValueError("multiple package managers detected; select one explicitly with --manager")
+    name, executable = available[0]
+    _, arguments, ecosystem = MANAGERS[name]
+    try:
+        completed = subprocess.run(
+            [executable, *arguments],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="strict",
+            timeout=timeout,
+            shell=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"{name} inventory query exceeded {timeout}s") from exc
+    except (OSError, subprocess.CalledProcessError, UnicodeError) as exc:
+        raise ValueError(f"{name} inventory query failed: {exc}") from exc
+    packages = []
+    for line_number, line in enumerate(completed.stdout.splitlines(), 1):
+        if not line.strip():
+            continue
+        if name == "pacman":
+            parts = line.split()
+            if len(parts) != 2:
+                raise ValueError(f"unexpected pacman output on line {line_number}")
+            package_name, version = parts
+            architecture = None
+        else:
+            parts = line.split("\\t")
+            if len(parts) != 3 or not all(parts):
+                raise ValueError(f"unexpected {name} output on line {line_number}")
+            package_name, version, architecture = parts
+            if name == "dpkg" and ":" in package_name:
+                package_name = package_name.rsplit(":", 1)[0]
+        packages.append({
+            "name": package_name,
+            "version": version,
+            "ecosystem": ecosystem,
+            "architecture": architecture,
+            "source_manager": name,
+        })
+    packages.sort(key=lambda item: (item["ecosystem"], item["name"], item["architecture"] or "", item["version"]))
+    return {"packages": packages, "source": {"manager": name, "read_only": True}}
 
 def verify(inventory, baseline):
     packages, expectations = inventory.get("packages"), baseline.get("expectations")
@@ -69,12 +128,18 @@ def verify(inventory, baseline):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inventory", required=True)
+    parser.add_argument("--inventory")
+    parser.add_argument("--system", action="store_true", help="collect local Linux package inventory read-only")
+    parser.add_argument("--manager", choices=["auto", "dpkg", "rpm", "pacman"], default="auto")
     parser.add_argument("--baseline", required=True)
     parser.add_argument("--out")
     args = parser.parse_args()
     try:
-        output = json.dumps(verify(load(args.inventory), load(args.baseline)), indent=2, sort_keys=True) + "\n"
+        if args.system == bool(args.inventory):
+            raise ValueError("provide exactly one of --system or --inventory")
+        inventory = collect_system_inventory(args.manager) if args.system else load(args.inventory)
+        result = verify(inventory, load(args.baseline))
+        output = json.dumps(result, indent=2, sort_keys=True) + "\\n"
         if args.out:
             Path(args.out).write_text(output, encoding="utf-8")
         else:
