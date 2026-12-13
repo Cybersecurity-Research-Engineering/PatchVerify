@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "cre-patchverify"
+version = "0.1.0"
+description = "Read-only Linux package baseline verification"
+requires-python = ">=3.11"
+dependencies = []
+[project.scripts]
+patch-verify = "patchverify.cli:main"
+[tool.setuptools.packages.find]
+where = ["src"]
+[tool.pytest.ini_options]
+pythonpath = ["src"]
