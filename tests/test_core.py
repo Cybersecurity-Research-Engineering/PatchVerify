@@ -12,3 +12,16 @@ def test_mismatch_is_not_auto_remediated():
 
 def test_reject_bad_inventory():
  with pytest.raises(ValueError):verify({"packages":[{}]},{"expectations":[]})
+
+
+def test_rejects_duplicate_baseline_expectations():
+    expected = {"name": "x", "ecosystem": "deb", "expected_version": "1"}
+    with pytest.raises(ValueError):
+        verify({"packages": []}, {"expectations": [expected, expected]})
+
+def test_output_is_sorted_deterministically():
+    inventory = {"packages": []}
+    a = {"name": "z", "ecosystem": "deb", "expected_version": "1"}
+    b = {"name": "a", "ecosystem": "deb", "expected_version": "1"}
+    result = verify(inventory, {"expectations": [a, b]})
+    assert [item["name"] for item in result["results"]] == ["a", "z"]
