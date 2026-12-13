@@ -35,7 +35,7 @@ def test_dpkg_inventory_parser_is_read_only(monkeypatch):
         assert command[0] == "/usr/bin/dpkg-query"
         assert kwargs["shell"] is False
         assert kwargs["check"] is True
-        return subprocess.CompletedProcess(command, 0, "openssl:amd64\t3.0.1-1\tamd64\\n", "")
+        return subprocess.CompletedProcess(command, 0, "openssl:amd64\t3.0.1-1\tamd64\n", "")
     monkeypatch.setattr("patchverify.cli.subprocess.run", fake_run)
     result = collect_system_inventory("dpkg")
     assert result["source"]["read_only"] is True
