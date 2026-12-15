@@ -4,8 +4,8 @@ from pathlib import Path
 
 MAX_BYTES = 2_000_000
 MANAGERS = {
-    "dpkg": ("dpkg-query", ["-W", "-f=\${binary:Package}\\t\${Version}\\t\${Architecture}\\n"], "deb"),
-    "rpm": ("rpm", ["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\n"], "rpm"),
+    "dpkg": ("dpkg-query", ["-W", "-f=${binary:Package}\t${Version}\t${Architecture}\n"], "deb"),
+    "rpm": ("rpm", ["-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n"], "rpm"),
     "pacman": ("pacman", ["-Q"], "arch"),
 }
 
@@ -78,7 +78,7 @@ def collect_system_inventory(manager="auto", timeout=30):
             package_name, version = parts
             architecture = None
         else:
-            parts = line.split("\\t")
+            parts = line.split("\t")
             if len(parts) != 3 or not all(parts):
                 raise ValueError(f"unexpected {name} output on line {line_number}")
             package_name, version, architecture = parts
@@ -150,7 +150,7 @@ def main():
             raise ValueError("provide exactly one of --system or --inventory")
         inventory = collect_system_inventory(args.manager) if args.system else load(args.inventory)
         result = verify(inventory, load(args.baseline))
-        output = json.dumps(result, indent=2, sort_keys=True) + "\\n"
+        output = json.dumps(result, indent=2, sort_keys=True) + "\n"
         if args.out:
             Path(args.out).write_text(output, encoding="utf-8")
         else:
