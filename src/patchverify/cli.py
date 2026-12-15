@@ -1,11 +1,11 @@
 from __future__ import annotations
-import argparse, json, platform, shutil, subprocess, sys
+import argparse, json, math, platform, shutil, subprocess, sys
 from pathlib import Path
 
 MAX_BYTES = 2_000_000
 MANAGERS = {
-    "dpkg": ("dpkg-query", ["-W", "-f=${binary:Package}\t${Version}\t${Architecture}\n"], "deb"),
-    "rpm": ("rpm", ["-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n"], "rpm"),
+    "dpkg": ("dpkg-query", ["-W", "-f=\${binary:Package}\\t\${Version}\\t\${Architecture}\\n"], "deb"),
+    "rpm": ("rpm", ["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\n"], "rpm"),
     "pacman": ("pacman", ["-Q"], "arch"),
 }
 
@@ -32,6 +32,17 @@ def load(path):
 def collect_system_inventory(manager="auto", timeout=30):
     if platform.system() != "Linux":
         raise ValueError("system inventory is supported only on Linux")
+    if not isinstance(manager, str) or (manager != "auto" and manager not in MANAGERS):
+        supported = ", ".join(("auto", *MANAGERS))
+        raise ValueError(f"unsupported package manager {manager!r}; choose one of: {supported}")
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout <= 0
+    ):
+        raise ValueError("timeout must be a finite positive number of seconds")
+
     choices = list(MANAGERS) if manager == "auto" else [manager]
     available = [(name, shutil.which(MANAGERS[name][0])) for name in choices]
     available = [(name, executable) for name, executable in available if executable]
@@ -67,7 +78,7 @@ def collect_system_inventory(manager="auto", timeout=30):
             package_name, version = parts
             architecture = None
         else:
-            parts = line.split("\t")
+            parts = line.split("\\t")
             if len(parts) != 3 or not all(parts):
                 raise ValueError(f"unexpected {name} output on line {line_number}")
             package_name, version, architecture = parts
@@ -139,7 +150,7 @@ def main():
             raise ValueError("provide exactly one of --system or --inventory")
         inventory = collect_system_inventory(args.manager) if args.system else load(args.inventory)
         result = verify(inventory, load(args.baseline))
-        output = json.dumps(result, indent=2, sort_keys=True) + "\n"
+        output = json.dumps(result, indent=2, sort_keys=True) + "\\n"
         if args.out:
             Path(args.out).write_text(output, encoding="utf-8")
         else:
