@@ -503,16 +503,15 @@ def verify(inventory: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any
                 reasons.append(str(exc))
             else:
                 comparison = scheme
-                equal = [item for item, result in comparisons if result == 0]
-                if equal:
+                if comparisons and all(result == 0 for _, result in comparisons):
                     status = "matches_expected"
                     matched_version = expected_version
                 else:
                     status = "differs_from_expected"
                     if scheme == "exact":
-                        reasons.append("exact_version_string_differs")
+                        reasons.append("one_or_more_installed_instances_differ_from_expected")
                     else:
-                        reasons.append("native_package_version_ordering_differs")
+                        reasons.append("one_or_more_installed_instances_differ_under_native_version_ordering")
 
         results.append({
             "name": name,
