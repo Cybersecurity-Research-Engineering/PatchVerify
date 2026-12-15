@@ -365,3 +365,49 @@ def test_system_inventory_rejects_non_linux(monkeypatch):
     monkeypatch.setattr("patchverify.cli.platform.system", lambda: "Windows")
     with pytest.raises(ValueError, match="only on Linux"):
         collect_system_inventory("dpkg")
+
+
+def test_all_installed_instances_must_match_expected_version():
+    result = verify(
+        {
+            "complete": True,
+            "packages": [
+                _pkg("libfoo", "1:2.0-1", "rpm", "x86_64"),
+                _pkg("libfoo", "1:1.9-1", "rpm", "aarch64"),
+            ],
+        },
+        {
+            "expectations": [
+                {
+                    "name": "libfoo",
+                    "ecosystem": "rpm",
+                    "expected_version": "1:2.0-1",
+                }
+            ]
+        },
+    )
+    assert result["results"][0]["status"] == "differs_from_expected"
+    assert "one_or_more_installed_instances_differ_under_native_version_ordering" in result["results"][0]["reasons"]
+
+
+def test_all_instances_for_requested_architecture_must_match():
+    result = verify(
+        {
+            "complete": True,
+            "packages": [
+                _pkg("libfoo", "1:2.0-1", "rpm", "x86_64"),
+                _pkg("libfoo", "1:1.9-1", "rpm", "x86_64"),
+            ],
+        },
+        {
+            "expectations": [
+                {
+                    "name": "libfoo",
+                    "ecosystem": "rpm",
+                    "expected_version": "1:2.0-1",
+                    "architecture": "x86_64",
+                }
+            ]
+        },
+    )
+    assert result["results"][0]["status"] == "differs_from_expected"
