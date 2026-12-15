@@ -251,7 +251,7 @@ def compare_arch_versions(left: str, right: str) -> int:
 
 def _scheme_for(ecosystem: str, override: str | None) -> str:
     if override is not None:
-        if override not in VERSION_SCHEMES:
+        if not isinstance(override, str) or override not in VERSION_SCHEMES:
             raise ComparisonUnavailable(f"unsupported version_scheme {override!r}")
         return override
     base = ecosystem.split(":", 1)[0].strip().casefold()
@@ -367,6 +367,7 @@ def collect_system_inventory(manager: str = "auto", timeout: float = 30) -> dict
     )
     return {
         "packages": packages,
+        "complete": True,
         "source": {"manager": name, "read_only": True},
     }
 
@@ -377,6 +378,10 @@ def verify(inventory: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any
     if not isinstance(packages, list) or not isinstance(expectations, list):
         raise ValueError("packages and expectations must be arrays")
 
+    inventory_complete = inventory.get("complete", False)
+    if not isinstance(inventory_complete, bool):
+        raise ValueError("inventory.complete must be a boolean when supplied")
+
     installed: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for index, package in enumerate(packages):
         if not isinstance(package, dict) or not all(
@@ -385,7 +390,7 @@ def verify(inventory: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any
         ):
             raise ValueError(f"packages[{index}] requires name/version/ecosystem")
         state = package.get("state", "unknown")
-        if state not in PACKAGE_STATES:
+        if not isinstance(state, str) or state not in PACKAGE_STATES:
             raise ValueError(f"packages[{index}].state is invalid")
         architecture = package.get("architecture")
         if architecture is not None and (not isinstance(architecture, str) or not architecture):
@@ -417,7 +422,7 @@ def verify(inventory: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any
         seen_expectations.add(key)
 
         expected_state = expectation.get("expected_state", "installed")
-        if expected_state not in {"installed", "absent"}:
+        if not isinstance(expected_state, str) or expected_state not in {"installed", "absent"}:
             raise ValueError(f"expectations[{index}].expected_state must be installed or absent")
         expected_version = expectation.get("expected_version")
         if expected_state == "installed":
@@ -457,16 +462,33 @@ def verify(inventory: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any
         matched_version = None
         reasons: list[str] = []
 
+        unknown_state_records = [item for item in selected if item["state"] == "unknown"]
         if expected_state == "absent":
-            status = "matches_expected" if not present_records else "differs_from_expected"
             if present_records:
+                status = "differs_from_expected"
                 reasons.append("package_record_present")
+            elif unknown_state_records:
+                status = "inconclusive"
+                reasons.append("package_state_unknown")
+            elif inventory_complete:
+                status = "matches_expected"
+            else:
+                status = "inconclusive"
+                reasons.append("absence_not_verified_by_complete_inventory")
         elif not selected:
-            status = "inconclusive"
-            reasons.append("package_or_requested_architecture_not_observed")
+            if inventory_complete and expected_architecture is None:
+                status = "differs_from_expected"
+                reasons.append("package_not_observed_in_complete_inventory")
+            else:
+                status = "inconclusive"
+                reasons.append("package_or_requested_architecture_not_observed")
         elif not installed_records:
-            status = "differs_from_expected"
-            reasons.append("package_not_fully_installed")
+            if unknown_state_records:
+                status = "inconclusive"
+                reasons.append("package_state_unknown")
+            else:
+                status = "differs_from_expected"
+                reasons.append("package_not_fully_installed")
         else:
             try:
                 scheme = _scheme_for(ecosystem, expectation.get("version_scheme"))
