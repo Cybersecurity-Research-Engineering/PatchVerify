@@ -1,0 +1,114 @@
+name: Linux distro smoke
+
+on:
+  push:
+    branches: [main, "build/**"]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  distro-smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: debian
+            image: debian:bookworm-slim
+            manager: dpkg
+          - distro: fedora
+            image: fedora:latest
+            manager: rpm
+          - distro: arch
+            image: archlinux:base
+            manager: pacman
+    steps:
+      - name: Download source snapshot
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p source
+          curl --fail --location --silent --show-error \
+            --retry 3 --retry-all-errors \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${SOURCE_REF}" \
+            | tar -xz --strip-components=1 -C source
+          test -f source/pyproject.toml
+          test -f source/src/patchverify/cli.py
+      - name: Query native package database as non-root
+        env:
+          IMAGE: ${{ matrix.image }}
+          DISTRO: ${{ matrix.distro }}
+          MANAGER: ${{ matrix.manager }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --env DISTRO \
+            --env MANAGER \
+            --volume "$GITHUB_WORKSPACE/source:/workspace:ro" \
+            --workdir /workspace \
+            "$IMAGE" sh -lc '
+              set -eu
+              case "$DISTRO" in
+                debian)
+                  apt-get update
+                  apt-get install -y python3 passwd util-linux
+                  ;;
+                fedora)
+                  dnf install -y python3 shadow-utils util-linux rpm
+                  ;;
+                arch)
+                  pacman -Syu --noconfirm python shadow util-linux
+                  ;;
+                *)
+                  echo "Unsupported distro: $DISTRO" >&2
+                  exit 2
+                  ;;
+              esac
+              useradd -m ciuser
+              su ciuser -s /bin/sh -c "
+                set -eu
+                export PYTHONPATH=/workspace/src
+                python3 - <<\x27PY\x27
+import json
+from patchverify.cli import collect_system_inventory
+
+manager = \"$MANAGER\"
+inventory = collect_system_inventory(manager)
+assert inventory[\"complete\"] is True
+assert inventory[\"source\"][\"manager\"] == manager
+bash = next(
+    item for item in inventory[\"packages\"]
+    if item[\"name\"] == \"bash\" and item[\"state\"] == \"installed\"
+)
+expectation = {
+    \"name\": bash[\"name\"],
+    \"ecosystem\": bash[\"ecosystem\"],
+    \"expected_version\": bash[\"version\"],
+    \"expected_state\": \"installed\",
+}
+if bash[\"architecture\"] is not None:
+    expectation[\"architecture\"] = bash[\"architecture\"]
+with open(\"/tmp/patchverify-baseline.json\", \"w\", encoding=\"utf-8\") as stream:
+    json.dump({\"expectations\": [expectation]}, stream)
+PY
+                python3 /workspace/src/patchverify/cli.py \
+                  --system --manager \"$MANAGER\" \
+                  --baseline /tmp/patchverify-baseline.json \
+                  --out /tmp/patchverify-result.json
+                python3 - <<\x27PY\x27
+import json
+
+with open(\"/tmp/patchverify-result.json\", encoding=\"utf-8\") as stream:
+    report = json.load(stream)
+assert report[\"system_mutation\"] is False
+assert report[\"summary\"][\"matches_expected\"] == 1
+assert report[\"summary\"][\"differs_from_expected\"] == 0
+assert report[\"summary\"][\"inconclusive\"] == 0
+PY
+              "
+            '
