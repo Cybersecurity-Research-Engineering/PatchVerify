@@ -38,8 +38,8 @@ jobs:
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${SOURCE_REF}" \
             | tar -xz --strip-components=1 -C source
           test -f source/pyproject.toml
-          test -f source/src/patchverify/cli.py
-      - name: Query native package database as non-root
+          test -f source/scripts/distro_smoke.py
+      - name: Run native package verification as non-root
         env:
           IMAGE: ${{ matrix.image }}
           DISTRO: ${{ matrix.distro }}
@@ -70,45 +70,5 @@ jobs:
                   ;;
               esac
               useradd -m ciuser
-              su ciuser -s /bin/sh -c "
-                set -eu
-                export PYTHONPATH=/workspace/src
-                python3 - <<\x27PY\x27
-import json
-from patchverify.cli import collect_system_inventory
-
-manager = \"$MANAGER\"
-inventory = collect_system_inventory(manager)
-assert inventory[\"complete\"] is True
-assert inventory[\"source\"][\"manager\"] == manager
-bash = next(
-    item for item in inventory[\"packages\"]
-    if item[\"name\"] == \"bash\" and item[\"state\"] == \"installed\"
-)
-expectation = {
-    \"name\": bash[\"name\"],
-    \"ecosystem\": bash[\"ecosystem\"],
-    \"expected_version\": bash[\"version\"],
-    \"expected_state\": \"installed\",
-}
-if bash[\"architecture\"] is not None:
-    expectation[\"architecture\"] = bash[\"architecture\"]
-with open(\"/tmp/patchverify-baseline.json\", \"w\", encoding=\"utf-8\") as stream:
-    json.dump({\"expectations\": [expectation]}, stream)
-PY
-                python3 /workspace/src/patchverify/cli.py \
-                  --system --manager \"$MANAGER\" \
-                  --baseline /tmp/patchverify-baseline.json \
-                  --out /tmp/patchverify-result.json
-                python3 - <<\x27PY\x27
-import json
-
-with open(\"/tmp/patchverify-result.json\", encoding=\"utf-8\") as stream:
-    report = json.load(stream)
-assert report[\"system_mutation\"] is False
-assert report[\"summary\"][\"matches_expected\"] == 1
-assert report[\"summary\"][\"differs_from_expected\"] == 0
-assert report[\"summary\"][\"inconclusive\"] == 0
-PY
-              "
+              su ciuser -s /bin/sh -c "cd /workspace && PYTHONPATH=/workspace/src python3 scripts/distro_smoke.py"
             '
