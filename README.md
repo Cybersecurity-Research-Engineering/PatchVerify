@@ -81,7 +81,7 @@ An explicit `expected_state: "absent"` expectation does not require a version. A
 
 ## Result meanings
 
-- `matches_expected`: the observed package state and native version comparator match the baseline.
+- `matches_expected`: every observed installed package instance selected by the expectation matches the expected version under the native comparator.
 - `differs_from_expected`: a package is installed at a different native version, a required package is not fully installed, or an unexpected package is present.
 - `inconclusive`: the package/architecture was not observed in a partial inventory, package state is unknown, or no safe version comparator is implemented.
 
